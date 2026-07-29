@@ -135,6 +135,135 @@ function createVerticalNameDiv(name, defaultFontSize) {
 function clearAll() {
   document.getElementById("input").value = "";
   document.getElementById("output").innerHTML = "";
+  document.getElementById("pageCountDisplay").textContent = "";
+}
+
+function parseTabSeparatedRows(text) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+
+    if (char === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+      continue;
+    }
+
+    if (char === "\t" && !inQuotes) {
+      row.push(field);
+      field = "";
+      continue;
+    }
+
+    if ((char === "\n" || char === "\r") && !inQuotes) {
+      if (char === "\r" && text[i + 1] === "\n") i++;
+      row.push(field);
+      if (row.some((value) => value.trim())) rows.push(row);
+      row = [];
+      field = "";
+      continue;
+    }
+
+    field += char;
+  }
+
+  row.push(field);
+  if (row.some((value) => value.trim())) rows.push(row);
+
+  return rows;
+}
+
+function getPageEntries(rawInput) {
+  const excelRows = parseTabSeparatedRows(rawInput);
+  const isNumberedExcelPaste =
+    excelRows.length > 0 &&
+    excelRows.every(
+      (row) => row.length >= 2 && /^\d+$/.test(row[0].trim())
+    );
+
+  if (isNumberedExcelPaste) {
+    return excelRows.map((row) => ({
+      pageNumber: row[0].trim(),
+      content: row.slice(1).join("\t").trim(),
+    }));
+  }
+
+  const cleanInput = rawInput.replace(/&\s*\n\s*/g, "& ");
+  return cleanInput
+    .split(/\n\s*\n/)
+    .map((content) => ({ pageNumber: "", content: content.trim() }))
+    .filter((entry) => entry.content);
+}
+
+function appendPageNumber(page, pageNumber) {
+  if (!pageNumber) return;
+
+  const div = document.createElement("div");
+  div.className = "page-number";
+  div.textContent = pageNumber;
+  page.appendChild(div);
+}
+
+function extractDeceasedEntries(lines) {
+  const livingLines = [];
+  const deceasedEntries = [];
+
+  lines.forEach((line) => {
+    const trimmedLine = line.trim();
+    const deceasedMatch = trimmedLine.match(/^故\s*(.+)$/);
+
+    if (deceasedMatch && deceasedMatch[1].trim()) {
+      deceasedEntries.push(deceasedMatch[1].trim());
+    } else if (/^All sentient beings$/i.test(trimmedLine)) {
+      deceasedEntries.push(trimmedLine);
+    } else {
+      livingLines.push(line);
+    }
+  });
+
+  return { livingLines, deceasedEntries };
+}
+
+function appendDeceasedSection(bottomZone, deceasedEntries) {
+  if (deceasedEntries.length === 0) return;
+
+  bottomZone.classList.add("has-deceased");
+  if (deceasedEntries.length === 1) {
+    bottomZone.classList.add("single-deceased");
+  } else if (deceasedEntries.length === 2) {
+    bottomZone.classList.add("two-deceased");
+  }
+
+  const section = document.createElement("div");
+  section.className = "deceased-section";
+  const longestNameLength = Math.max(
+    ...deceasedEntries.map((name) => name.length)
+  );
+  let sharedFontSize = "48px";
+
+  if (longestNameLength > 30) {
+    sharedFontSize = "36px";
+  } else if (longestNameLength > 20) {
+    sharedFontSize = "42px";
+  }
+
+  deceasedEntries.forEach((name) => {
+    const div = document.createElement("div");
+    div.className = "deceased-entry";
+    div.textContent = `（已故）${name}`;
+    div.style.fontSize = sharedFontSize;
+    section.appendChild(div);
+  });
+
+  bottomZone.appendChild(section);
 }
 
 function createVerticalNameDivWithTitle(name, defaultFontSize) {
@@ -246,7 +375,14 @@ function paginateChineseNames(chineseNames, maxPerPage = 70) {
   return pages;
 }
 
-function renderPage(topNames, middleChinese, middleEnglish, hasHeJia) {
+function renderPage(
+  topNames,
+  middleChinese,
+  middleEnglish,
+  hasHeJia,
+  pageNumber = "",
+  deceasedEntries = []
+) {
   const output = document.getElementById("output");
   const wrapper = document.createElement("div");
   wrapper.className = "output-wrapper";
@@ -305,6 +441,11 @@ function renderPage(topNames, middleChinese, middleEnglish, hasHeJia) {
     } else if (subset.length <= 4) {
       row1 = subset;
       chineseFontSize = "100px";
+    } else if (subset.length <= 8) {
+      const half = Math.ceil(subset.length / 2);
+      row1 = subset.slice(0, half);
+      row2 = subset.slice(half);
+      chineseFontSize = "70px";
     } else if (subset.length <= 13) {
       const half = Math.ceil(subset.length / 2);
       row1 = subset.slice(0, half);
@@ -447,6 +588,18 @@ function renderPage(topNames, middleChinese, middleEnglish, hasHeJia) {
           topLine = familySplit.top;
           bottomLine = familySplit.bottom;
         }
+      } else if (
+        isSolo &&
+        name.length > 25 &&
+        /\b(Pte\.?\s*Ltd\.?|Sdn\.?\s*Bhd\.?|Ltd\.?|Corporation|Company|Inc\.?)$/i.test(
+          name
+        )
+      ) {
+        const words = name.trim().split(/\s+/);
+        if (words.length >= 5) {
+          topLine = words.slice(0, 2).join(" ");
+          bottomLine = words.slice(2).join(" ");
+        }
       }
 
       const divTop = document.createElement("div");
@@ -479,6 +632,8 @@ function renderPage(topNames, middleChinese, middleEnglish, hasHeJia) {
 
   const bottomZone = document.createElement("div");
   bottomZone.className = "zone bottom-zone";
+  appendDeceasedSection(bottomZone, deceasedEntries);
+
   if (hasHeJia) {
     const div = document.createElement("div");
     div.textContent = "合家";
@@ -488,42 +643,55 @@ function renderPage(topNames, middleChinese, middleEnglish, hasHeJia) {
   page.appendChild(topZone);
   page.appendChild(middleZone);
   page.appendChild(bottomZone);
+  appendPageNumber(page, pageNumber);
   wrapper.appendChild(page);
   output.appendChild(wrapper);
 }
 
 function generate() {
   const rawInput = document.getElementById("input").value.trim();
-  const cleanInput = rawInput.replace(/&\s*\n\s*/g, "& ");
-
-  const pageBlocks = cleanInput
-    .split(/\n\s*\n/)
-    .map((b) => b.trim())
-    .filter(Boolean);
+  const pageEntries = getPageEntries(rawInput);
 
   const output = document.getElementById("output");
   output.innerHTML = "";
 
-  pageBlocks.forEach((block) => {
+  pageEntries.forEach(({ content: block, pageNumber }) => {
     block = block.replace(/\u00A0/g, " ");
-    const lines = block
+    let lines = block
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean);
+    const deceasedResult = extractDeceasedEntries(lines);
+    lines = deceasedResult.livingLines;
+    const deceasedEntries = deceasedResult.deceasedEntries;
 
     const multiCompanies = detectMultipleEnglishCompaniesOnly(lines);
     const blockIsPureEnglish = lines.every((line) =>
       /^[A-Za-z0-9\s.,'’&()\-]+$/.test(line)
     );
 
-    if (multiCompanies && blockIsPureEnglish) {
-      renderPage(multiCompanies, [], [], false);
+    if (multiCompanies && multiCompanies.length > 1 && blockIsPureEnglish) {
+      renderPage(
+        multiCompanies,
+        [],
+        [],
+        false,
+        pageNumber,
+        deceasedEntries
+      );
       return;
     }
 
     const singleCompany = detectSingleCompanyOnlyBlock(lines);
     if (singleCompany) {
-      renderPage([], [], [singleCompany], false);
+      renderPage(
+        [],
+        [],
+        [singleCompany],
+        false,
+        pageNumber,
+        deceasedEntries
+      );
       return;
     }
 
@@ -533,7 +701,9 @@ function generate() {
         fixedBlock.topNames,
         fixedBlock.middleChinese,
         fixedBlock.middleEnglish,
-        fixedBlock.hasHeJia
+        fixedBlock.hasHeJia,
+        pageNumber,
+        deceasedEntries
       );
       return;
     }
@@ -569,6 +739,18 @@ function generate() {
     const commaSplitRE = /[,，]+/;
 
     lines.forEach((line) => {
+      line = line
+        .replace(
+          /\(\s*([A-Za-z][A-Za-z.'’&-]*(?:\s+[A-Za-z][A-Za-z.'’&-]*)+)\s*\)/g,
+          (match, englishName) => {
+            middleEnglish.push(englishName.trim().replace(/\s+/g, " "));
+            return "";
+          }
+        )
+        .trim();
+
+      if (!line) return;
+
       line.split(commaSplitRE).forEach((chunk) => {
         const trimmedChunk = chunk.trim();
 
@@ -840,7 +1022,14 @@ function generate() {
         const div = document.createElement("div");
         div.textContent = name;
 
-        if (name.length >= 50) {
+        if (
+          topNames.length === 1 &&
+          name.length < 35 &&
+          (enSuffixRE.test(name) ||
+            zhCompanyRE.test(name.replace(/\s+/g, "")))
+        ) {
+          div.style.fontSize = "70px";
+        } else if (name.length >= 50) {
           div.style.fontSize = "30px";
         } else if (name.length >= 40) {
           div.style.fontSize = "34px";
@@ -871,6 +1060,9 @@ function generate() {
     if (topNames.length === 0) {
       middleZone.classList.add("no-top");
     }
+    if (deceasedEntries.length > 0) {
+      middleZone.classList.add("with-deceased");
+    }
 
     const chinesePages = paginateChineseNames(middleChinese, 70);
     chinesePages.forEach((subset, pageIndex) => {
@@ -887,6 +1079,11 @@ function generate() {
       } else if (subset.length <= 4) {
         row1 = subset;
         chineseFontSize = "100px";
+      } else if (subset.length <= 8) {
+        const half = Math.ceil(subset.length / 2);
+        row1 = subset.slice(0, half);
+        row2 = subset.slice(half);
+        chineseFontSize = "70px";
       } else if (subset.length <= 13) {
         const half = Math.ceil(subset.length / 2);
         row1 = subset.slice(0, half);
@@ -942,27 +1139,41 @@ function generate() {
     if (middleEnglish.length > 0) {
       const englishWrapper = document.createElement("div");
       englishWrapper.className = "middle-zone";
+      const familySplit =
+        middleEnglish.length === 1
+          ? splitNameWithFamily(middleEnglish[0])
+          : null;
+      const renderedEnglishNames = familySplit
+        ? [familySplit.top, familySplit.bottom]
+        : middleEnglish;
+      const longestEnglishName = Math.max(
+        ...renderedEnglishNames.map((name) => name.trim().length)
+      );
+      let sharedEnglishFontSize;
+
+      if (familySplit) {
+        sharedEnglishFontSize = "80px";
+      } else if (middleEnglish.length === 1 && longestEnglishName <= 20) {
+        sharedEnglishFontSize = "80px";
+      } else if (longestEnglishName > 40) {
+        sharedEnglishFontSize = "36px";
+      } else if (longestEnglishName > 30) {
+        sharedEnglishFontSize = "42px";
+      } else if (longestEnglishName > 20) {
+        sharedEnglishFontSize = "48px";
+      } else {
+        sharedEnglishFontSize = "56px";
+      }
 
       if (middleChinese.length > 0) {
         englishWrapper.style.marginTop = "10px";
       }
 
-      middleEnglish.forEach((name) => {
+      renderedEnglishNames.forEach((name) => {
         const div = document.createElement("div");
         div.className = "english";
         div.textContent = name;
-
-        const charCount = name.trim().length;
-
-        if (charCount > 40) {
-          div.style.fontSize = "36px";
-        } else if (charCount > 30) {
-          div.style.fontSize = "42px";
-        } else if (charCount > 20) {
-          div.style.fontSize = "48px";
-        } else {
-          div.style.fontSize = "56px";
-        }
+        div.style.fontSize = sharedEnglishFontSize;
 
         englishWrapper.appendChild(div);
       });
@@ -972,6 +1183,18 @@ function generate() {
 
     const bottomZone = document.createElement("div");
     bottomZone.className = "zone bottom-zone";
+    appendDeceasedSection(bottomZone, deceasedEntries);
+    const isAllDeceased =
+      deceasedEntries.length > 0 &&
+      topNames.length === 0 &&
+      middleChinese.length === 0 &&
+      middleEnglish.length === 0 &&
+      !hasHeJia;
+
+    if (isAllDeceased) {
+      page.classList.add("all-deceased");
+    }
+
     if (hasHeJia) {
       const div = document.createElement("div");
       div.textContent = "合家";
@@ -1012,14 +1235,15 @@ function generate() {
     page.appendChild(topZone);
     page.appendChild(middleZone);
     page.appendChild(bottomZone);
+    appendPageNumber(page, pageNumber);
     wrapper.appendChild(page);
     output.appendChild(wrapper);
-
-    const totalPages = document.querySelectorAll(".output-page").length;
-    document.getElementById(
-      "pageCountDisplay"
-    ).textContent = `Total Pages: ${totalPages}`;
   });
+
+  const totalPages = document.querySelectorAll(".output-page").length;
+  document.getElementById(
+    "pageCountDisplay"
+  ).textContent = `Total Pages: ${totalPages}`;
 }
 
 function exportToPDF() {

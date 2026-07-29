@@ -164,6 +164,18 @@ button:active {
   min-width: 2480px;
 }
 
+.page-number {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  font-family: "Helvetica Neue", Arial, sans-serif;
+  font-size: 36px;
+  line-height: 1;
+  color: #000;
+}
+
 .zone {
   width: 100%;
   display: flex;
@@ -205,6 +217,45 @@ button:active {
   position: relative;
   overflow: visible;
   z-index: 10;
+}
+
+.bottom-zone.has-deceased {
+  max-height: none;
+}
+
+.output-page:not(.all-deceased) .bottom-zone.single-deceased {
+  margin-bottom: 500px;
+}
+
+.output-page:not(.all-deceased) .bottom-zone.two-deceased {
+  margin-bottom: 480px;
+}
+
+.output-page.all-deceased .bottom-zone {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  transform: translateY(-50%);
+  justify-content: center;
+}
+
+.deceased-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #c00000;
+  font-family: "Noto Serif SC", "KaiTi", serif;
+  text-align: center;
+}
+
+.deceased-entry {
+  font-size: 48px;
+  line-height: 1.15;
+  white-space: nowrap;
 }
 
 .middle-zone.chinese-wrapper {
@@ -307,6 +358,10 @@ button:active {
 
 .middle-zone.no-top {
   margin-top: -100px;
+}
+
+.middle-zone.no-top.with-deceased {
+  margin-top: -20px;
 }
 
 @media print {
